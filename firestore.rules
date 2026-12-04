@@ -1,0 +1,60 @@
+rules_version = '2';
+// Reglas compartidas por Rutipollo (vendedores) y Rutipollo Control (administradoras).
+// Copie este archivo en: Consola de Firebase → Firestore Database → Reglas → Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function autenticado() { return request.auth != null; }
+    function perfil() { return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data; }
+    function activo() { return autenticado() && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) && perfil().activo != false; }
+    function esAdmin() { return activo() && perfil().rol in ['duena', 'admin']; }
+    function esDuena() { return activo() && perfil().rol == 'duena'; }
+    function esVendedor() { return activo() && perfil().rol == 'vendedor'; }
+    function soloCambia(campos) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos); }
+
+    // ---- Personas: nadie se borra; solo se desactiva
+    match /usuarios/{uid} {
+      allow read: if activo() && (esAdmin() || request.auth.uid == uid);
+      allow create: if esAdmin() && request.resource.data.rol in ['admin', 'vendedor', 'duena']
+                    && (request.resource.data.rol != 'duena' || esDuena());
+      // Cada persona puede actualizar su "ultimoIngreso"; las administradoras, el resto
+      allow update: if (esAdmin() && (resource.data.rol != 'duena' || esDuena()) && (request.resource.data.rol != 'duena' || esDuena()))
+                    || (autenticado() && request.auth.uid == uid && soloCambia(['ultimoIngreso']));
+      allow delete: if false;
+    }
+
+    // ---- Ventas: vendedores crean las suyas; nadie borra (se anulan)
+    match /ventas/{id} {
+      allow read: if esAdmin() || (esVendedor() && resource.data.vendedorId == request.auth.uid);
+      allow create: if esAdmin() || (esVendedor() && request.resource.data.vendedorId == request.auth.uid);
+      allow update: if esAdmin();
+      allow delete: if false;
+    }
+
+    // ---- Recorridos GPS: cada vendedor escribe el suyo (id = vendedorId_fecha)
+    match /recorridos/{id} {
+      allow read: if esAdmin() || (esVendedor() && id.matches(request.auth.uid + '_.*'));
+      allow create, update: if esAdmin() || (esVendedor() && id.matches(request.auth.uid + '_.*'));
+      allow delete: if false;
+    }
+
+    // ---- Clientes: los vendedores los leen y crean desde la ruta
+    match /clientes/{id} {
+      allow read: if activo();
+      allow create: if activo();
+      allow update: if esAdmin();
+      allow delete: if false;
+    }
+
+    // ---- Solo administradoras
+    match /{col}/{id} {
+      allow read: if esAdmin() && col in ['compras', 'gastos', 'categorias', 'mermas', 'kardex', 'rendiciones', 'cobros', 'ajustes'];
+      allow create, update: if esAdmin() && col in ['compras', 'gastos', 'categorias', 'mermas', 'kardex', 'rendiciones', 'cobros', 'ajustes'];
+      allow delete: if false;
+    }
+
+    // Los vendedores leen las categorías y los ajustes (precio de referencia, tara)
+    match /categorias/{id} { allow read: if activo(); }
+    match /ajustes/{id} { allow read: if activo(); }
+  }
+}
