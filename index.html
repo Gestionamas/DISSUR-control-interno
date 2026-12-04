@@ -237,6 +237,9 @@ table.t tr.anul td{opacity:.55}
 .user-card[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
 .avatar{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-family:var(--font-t);color:#fff;flex:none;font-size:15px}
 .av0{background:#2a78d6}.av1{background:#ea580c}.av2{background:#1baf7a}
+.pin{font-size:24px;letter-spacing:.5em;text-align:center;font-variant-numeric:tabular-nums}
+.pin::placeholder{letter-spacing:.35em;opacity:.45}
+.recientes.fijos{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
 .user-card b{display:block}.user-card small{color:var(--ink-soft);font-size:var(--fs-xs)}
 .gate-der{position:relative;background:#ffedd5;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .gate-der .circ{position:absolute;border-radius:50%;background:#fed7aa}
@@ -556,10 +559,10 @@ body.tv .salir-tv{display:inline-flex}
           <label for="g-nombre">Nombre</label>
           <input class="inp" id="g-nombre" name="username" autocomplete="username" autocapitalize="words" spellcheck="false" required>
         </div>
-        <div class="campo">
-          <label for="g-pass">Contraseña</label>
+        <div class="campo" id="g-campo-pass">
+          <label for="g-pass" id="g-pass-lbl">Clave de 6 números</label>
           <div class="pass-wrap">
-            <input class="inp" id="g-pass" name="password" type="password" autocomplete="current-password" required>
+            <input class="inp pin" id="g-pass" name="password" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="current-password" placeholder="••••••" required>
             <button type="button" class="ojo" id="g-ojo" aria-label="Mostrar contraseña" aria-pressed="false" aria-controls="g-pass">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
@@ -2766,14 +2769,14 @@ VISTAS.ajustes = {
 function nuevaPersona(){
   modal({titulo:'Agregar persona', html:`
     ${campo('np-nombre', 'Nombre (con este nombre entrará)', inp('np-nombre', 'autocomplete="off" autofocus'))}
-    ${campo('np-pass', 'Contraseña (mínimo 6 caracteres)', inp('np-pass', 'type="text" autocomplete="new-password"'))}
+    ${campo('np-pass', 'Clave de 6 números', inp('np-pass', 'type="text" inputmode="numeric" maxlength="6" autocomplete="new-password"'))}
     ${campo('np-rol', 'Rol', `<select class="inp" id="np-rol"><option value="vendedor">Vendedor (usa la app Rutipollo)</option><option value="admin">Administradora (usa esta app)</option>${S.perfil.rol === 'duena' ? '<option value="duena">Dueña</option>' : ''}</select>`)}
     <p class="note" style="margin:0">Entregue el nombre y la contraseña a la persona. Si se olvida, puede cambiarse desde la consola de Firebase.</p>`,
     acciones:[{t:'Cancelar'}, {t:'Crear', cls:'btn-primary', fn: async () => {
       const n = $('#np-nombre').value.trim(), p = $('#np-pass').value;
       if (normNombre(n).length < 2) { marcarError($('#np-nombre'), 'Escriba el nombre'); return false; }
       if (S.d.usuarios.some(u => normNombre(u.nombre) === normNombre(n))) { marcarError($('#np-nombre'), 'Ya existe una persona con ese nombre'); return false; }
-      if (p.length < 6) { marcarError($('#np-pass'), 'Mínimo 6 caracteres'); return false; }
+      if (!/^\d{6}$/.test(p)) { marcarError($('#np-pass'), 'Deben ser 6 números'); return false; }
       try { await S.store.crearUsuaria(n, p, $('#np-rol').value); toast('Persona creada: ' + n); }
       catch(e){ marcarError($('#np-nombre'), e.code === 'auth/email-already-in-use' ? 'Ese nombre ya tiene cuenta' : 'No se pudo crear (' + (e.code || e.message) + ')'); return false; }
     }}]});
@@ -2832,8 +2835,25 @@ const Tutorial = (() => {
 /* ================================================================ INGRESO (gate) */
 function gateError(m){ $('#gate-error').textContent = m || ''; }
 function mostrarForm(){ $('#gate-cargando').hidden = true; $('#gate-form').hidden = false; pintarRecientes(); }
+const ACCESO = (window.RUTIPOLLO_ACCESO || []).filter(Boolean);
+let modoLibre = false;
+function modoClave(libre){
+  modoLibre = libre; const p = $('#g-pass');
+  p.classList.toggle('pin', !libre); p.value = '';
+  if (libre){ p.removeAttribute('maxlength'); p.removeAttribute('pattern'); p.setAttribute('inputmode', 'text'); p.placeholder = ''; $('#g-pass-lbl').textContent = 'Contraseña'; }
+  else { p.setAttribute('maxlength', '6'); p.setAttribute('pattern', '[0-9]*'); p.setAttribute('inputmode', 'numeric'); p.placeholder = '••••••'; }
+}
 function pintarRecientes(){
-  const rs = lsGet('rpc-recientes', []); const box = $('#gate-recientes');
+  const box = $('#gate-recientes');
+  if (ACCESO.length && !DEMO){
+    box.hidden = false; box.classList.add('fijos');
+    box.innerHTML = ACCESO.map((n, i) => `<button type="button" class="user-card" data-login="${esc(n)}" aria-pressed="false"><span class="avatar av${i % 3}">${esc(iniciales(n))}</span><span><b>${esc(n)}</b></span></button>`).join('');
+    $('#g-campo-nombre').hidden = true; $('#g-otra').hidden = false; $('#g-campo-pass').hidden = true; $('#g-entrar').hidden = true;
+    $('#gate-nota').textContent = 'Toque su nombre y escriba su clave de 6 números.';
+    box.onclick = e => { const b = e.target.closest('[data-login]'); if (!b) return; $$('.user-card', box).forEach(x => x.setAttribute('aria-pressed', x === b)); $('#g-nombre').value = b.dataset.login; $('#g-campo-pass').hidden = false; $('#g-entrar').hidden = false; modoClave(false); $('#g-pass-lbl').textContent = 'Clave de ' + b.dataset.login + ' (6 números)'; $('#g-pass').focus(); gateError(''); };
+    return;
+  }
+  const rs = lsGet('rpc-recientes', []);
   if (!rs.length){ box.hidden = true; $('#g-campo-nombre').hidden = false; $('#g-otra').hidden = true; return; }
   box.hidden = false;
   box.innerHTML = rs.map((r, i) => `<button type="button" class="user-card" data-login="${esc(r.login)}" aria-pressed="false"><span class="avatar av${i % 3}">${esc(iniciales(r.nombre))}</span><span><b>${esc(r.nombre)}</b><small>Último ingreso: ${esc(fFH(r.t))}</small></span></button>`).join('');
@@ -2861,16 +2881,18 @@ async function arrancar(){
   if (DEMO) $('#gate-demo').hidden = false;
   $('#gate-form').hidden = true; $('#gate-cargando').hidden = false;
   const ojo = $('#g-ojo'); ojo.onclick = () => { const p = $('#g-pass'); const ver = p.type === 'password'; p.type = ver ? 'text' : 'password'; ojo.setAttribute('aria-pressed', ver); ojo.setAttribute('aria-label', ver ? 'Ocultar contraseña' : 'Mostrar contraseña'); ojo.innerHTML = ic(ver ? 'ojoNo' : 'ojo'); };
-  $('#g-otra').onclick = () => { $('#gate-recientes').hidden = true; $('#g-campo-nombre').hidden = false; $('#g-nombre').value = ''; $('#g-otra').hidden = true; $('#gate-nota').textContent = 'Escriba su nombre y su contraseña de la app Rutipollo.'; $('#g-nombre').focus(); };
+  $('#g-otra').onclick = () => { $('#gate-recientes').hidden = true; $('#g-campo-nombre').hidden = false; $('#g-campo-pass').hidden = false; $('#g-entrar').hidden = false; modoClave(ACCESO.length > 0); $('#g-nombre').value = ''; $('#g-otra').hidden = true; $('#gate-nota').textContent = 'Escriba su nombre y su contraseña de la app Rutipollo.'; $('#g-nombre').focus(); };
+  $('#g-pass').addEventListener('input', e => { if (DEMO || modoLibre) return; const v = e.target.value.replace(/\D/g, '').slice(0, 6); if (v !== e.target.value) e.target.value = v; if (v.length === 6 && $('#g-nombre').value.trim()) $('#gate-form').requestSubmit(); });
   $('#gate-form').onsubmit = async e => {
     e.preventDefault(); gateError('');
     const n = $('#g-nombre').value.trim(), p = $('#g-pass').value;
     if (!n){ gateError($('#gate-recientes').hidden ? 'Escriba su nombre' : 'Toque su nombre'); ($('#gate-recientes').hidden ? $('#g-nombre') : $('#gate-recientes')).focus(); return; }
-    if (!p){ gateError('Escriba su contraseña'); $('#g-pass').focus(); return; }
+    if (!p){ gateError('Escriba su clave'); $('#g-pass').focus(); return; }
+    if (!DEMO && !modoLibre && !/^\d{6}$/.test(p)){ gateError('La clave tiene 6 números'); $('#g-pass').focus(); return; }
     if (!navigator.onLine && !DEMO){ gateError('Sin conexión, intente de nuevo'); return; }
     const b = $('#g-entrar'); b.disabled = true; b.textContent = 'Entrando…'; S.loginNombre = n;
     try { await S.store.signIn(n, p); }
-    catch(err){ const c = err.code || ''; gateError(/network/.test(c) ? 'Sin conexión, intente de nuevo' : /too-many/.test(c) ? 'Demasiados intentos. Espere unos minutos.' : /disabled/.test(c) ? 'Su usuario está desactivado.' : 'Nombre o contraseña incorrectos'); $('#g-pass').select(); }
+    catch(err){ const c = err.code || ''; gateError(/network/.test(c) ? 'Sin conexión, intente de nuevo' : /too-many/.test(c) ? 'Demasiados intentos. Espere unos minutos.' : /disabled/.test(c) ? 'Su usuario está desactivado.' : (modoLibre ? 'Nombre o contraseña incorrectos' : 'Clave incorrecta')); $('#g-pass').value = ''; $('#g-pass').focus(); }
     finally { b.disabled = false; b.textContent = 'Entrar'; }
   };
   animarBalanza();

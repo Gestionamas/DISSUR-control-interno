@@ -3,7 +3,7 @@
      sin conexión, se usa la última copia.
    - Otros archivos del mismo origen: primero caché.
    - Los datos de Firebase NUNCA pasan por aquí (Firestore tiene su propia persistencia). */
-const CACHE = 'rutipollo-control-v2';
+const CACHE = 'rutipollo-control-v3';
 const BASE = ['./', './index.html', './firebase-config.js', './demo-data.js', './manifest.json',
   './assets/logo.png', './assets/icon-192.png', './assets/icon-512.png', './assets/apple-touch-icon.png'];
 

@@ -17,5 +17,9 @@ window.RUTIPOLLO_FIREBASE_CONFIG = {
 /* Proyecto propio "rutipollo-control" (separado de GESTIONAMAS / Notas de Venta de Ely). */
 
 /* Dominio con el que la app Rutipollo convierte el nombre en correo
-   (ej.: "María López" → "marialopez@rutipollo.app"). Debe ser el mismo en ambas apps. */
+   (ej.: "Delia" → "delia@control.app"). Debe ser el mismo en ambas apps. */
 window.RUTIPOLLO_EMAIL_DOMAIN = "control.app"; // "Dissur" → dissur@control.app
+
+/* Nombres que aparecen como botones en la pantalla de ingreso.
+   Cada persona toca su nombre y escribe su clave de 6 números. */
+window.RUTIPOLLO_ACCESO = ["Delia", "Ellian", "Fidel"];
