@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es-PE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sembrar datos de prueba</title>
+<style>
+  :root{--paper:#f4f6fa;--ink:#092d58;--soft:#5c6f88;--line:#dde4ee;--accent:#b84400;--ok:#1d7a3e;--danger:#c23b2c}
+  @media (prefers-color-scheme:dark){:root{--paper:#0e1620;--ink:#eef2f7;--soft:#93a3b8;--line:#28394c;--accent:#ff7a1f;--ok:#5fcf87;--danger:#ff6b5a}}
+  body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px 16px}
+  main{max-width:620px;margin:0 auto}
+  h1{font-size:24px;margin:0 0 6px}
+  .card{border:1px solid var(--line);border-radius:14px;padding:16px;margin:16px 0}
+  label{display:block;font-weight:600;font-size:13px;color:var(--soft);margin:10px 0 4px}
+  input{width:100%;box-sizing:border-box;min-height:42px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;background:transparent;color:inherit}
+  button{margin-top:14px;min-height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--accent);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+  button:disabled{opacity:.5}
+  #log{white-space:pre-wrap;font:13px/1.5 ui-monospace,monospace;background:rgba(127,127,127,.1);border-radius:10px;padding:12px;min-height:60px}
+  .warn{color:var(--danger);font-weight:600}
+</style>
+<script src="../firebase-config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+<script src="../demo-data.js"></script>
+</head>
+<body>
+<main>
+  <h1>Sembrar datos de prueba en Firestore</h1>
+  <p>Crea 2 vendedores de prueba («Juan Prueba» y «María Prueba»), 10 clientes y 30 días de ventas, compras, gastos, mermas, rendiciones, cobros y recorridos. Todos los documentos llevan el prefijo <code>demo_</code> para reconocerlos.</p>
+  <p class="warn">Úselo solo en un proyecto de pruebas o antes de empezar a trabajar con datos reales.</p>
+  <form class="card" id="f">
+    <label for="n">Su nombre (dueña o administradora)</label><input id="n" required autocomplete="username">
+    <label for="p">Su contraseña</label><input id="p" type="password" required autocomplete="current-password">
+    <label for="pv">Contraseña para los vendedores de prueba (mínimo 6)</label><input id="pv" value="prueba123" required>
+    <label for="d">Días de historia</label><input id="d" type="number" value="30" min="3" max="120">
+    <button id="b">Sembrar datos</button>
+  </form>
+  <div id="log" aria-live="polite"></div>
+</main>
+<script>
+(function(){
+  const CFG = window.RUTIPOLLO_FIREBASE_CONFIG, DOM = window.RUTIPOLLO_EMAIL_DOMAIN || 'rutipollo.app';
+  const log = m => { document.getElementById('log').textContent += m + '\n'; };
+  const norm = n => String(n).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+  if (!CFG || /^TU_/.test(CFG.apiKey)) { log('Primero complete firebase-config.js con los datos de su proyecto.'); document.getElementById('b').disabled = true; return; }
+  firebase.initializeApp(CFG); const auth = firebase.auth(), db = firebase.firestore(), TS = firebase.firestore.Timestamp;
+  const FECHAS = ['fecha', 'creadoEn', 'editadoEn', 'cerradaEn', 'anuladaEn', 'creado', 'ultimoIngreso'];
+  const conv = o => { const r = {}; for (const [k, v] of Object.entries(o)) r[k] = FECHAS.includes(k) && typeof v === 'number' ? TS.fromMillis(v) : v; return r; };
+  document.getElementById('f').onsubmit = async e => {
+    e.preventDefault(); const b = document.getElementById('b'); b.disabled = true;
+    try {
+      log('Ingresando…');
+      const me = await auth.signInWithEmailAndPassword(norm(document.getElementById('n').value) + '@' + DOM, document.getElementById('p').value);
+      const perfil = (await db.collection('usuarios').doc(me.user.uid).get()).data();
+      if (!perfil || !['duena', 'admin'].includes(perfil.rol)) throw new Error('Su usuario no es administradora.');
+      const pv = document.getElementById('pv').value; if (pv.length < 6) throw new Error('La contraseña de vendedores debe tener 6 caracteres o más.');
+      const sec = firebase.initializeApp(CFG, 'sec');
+      const crear = async (nombre) => { try { const r = await sec.auth().createUserWithEmailAndPassword(norm(nombre) + '@' + DOM, pv); await sec.auth().signOut(); return r.user.uid; }
+        catch (err) { if (err.code === 'auth/email-already-in-use') { const r = await sec.auth().signInWithEmailAndPassword(norm(nombre) + '@' + DOM, pv); await sec.auth().signOut(); return r.user.uid; } throw err; } };
+      log('Creando vendedores de prueba…');
+      const idJuan = await crear('Juan Prueba'), idMaria = await crear('María Prueba');
+      await db.collection('usuarios').doc(idJuan).set(conv({nombre:'Juan Prueba', rol:'vendedor', activo:true, color:2, creado:Date.now()}), {merge:true});
+      await db.collection('usuarios').doc(idMaria).set(conv({nombre:'María Prueba', rol:'vendedor', activo:true, color:1, creado:Date.now()}), {merge:true});
+      const MAP = {u_juan:idJuan, u_maria:idMaria, u_rosa:me.user.uid, u_carmen:me.user.uid};
+      const NOM = {Juan:'Juan Prueba', 'María':'María Prueba', Carmen:perfil.nombre, Rosa:perfil.nombre};
+      const datos = window.RPC_DEMO.generar({dias:Number(document.getElementById('d').value) || 30, base:(perfil && null) || {lat:-12.0464, lng:-77.0428}});
+      const remap = o => { const r = Object.assign({}, o); ['vendedorId', 'creadoPor', 'cerradaPor'].forEach(k => { if (MAP[r[k]]) r[k] = MAP[r[k]]; }); ['vendedorNombre', 'cerradaPorNombre', 'anuladaPorNombre'].forEach(k => { if (NOM[r[k]]) r[k] = NOM[r[k]]; }); delete r._pass; return conv(r); };
+      const cols = ['clientes', 'categorias', 'ventas', 'compras', 'gastos', 'mermas', 'kardex', 'rendiciones', 'cobros', 'recorridos'];
+      const ajustes = await db.collection('ajustes').doc('general').get();
+      if (!ajustes.exists) await db.collection('ajustes').doc('general').set(datos.ajustes.general);
+      for (const col of cols) {
+        const ents = Object.entries(datos[col] || {}); let batch = db.batch(), n = 0;
+        for (const [id, doc] of ents) {
+          let nid = col === 'categorias' ? id : 'demo_' + id;
+          if (col === 'rendiciones' || col === 'recorridos') { const [u, ...resto] = id.split('_').length > 2 ? [id.split('_').slice(0, 2).join('_'), id.split('_').slice(2).join('_')] : id.split('_'); nid = (MAP[u] || u) + '_' + resto.join('_'); }
+          const d = remap(doc);
+          if (d.clienteId && datos.clientes[d.clienteId]) d.clienteId = 'demo_' + d.clienteId;
+          if (d.ventaId) d.ventaId = 'demo_' + d.ventaId;
+          if (col === 'recorridos' && d.paradas) d.paradas = d.paradas.map(p => Object.assign({}, p, {ventaId:'demo_' + p.ventaId}));
+          batch.set(db.collection(col).doc(nid), d, {merge: col === 'categorias'}); n++;
+          if (n % 400 === 0) { await batch.commit(); batch = db.batch(); }
+        }
+        await batch.commit(); log(`✔ ${col}: ${ents.length}`);
+      }
+      log('\nListo. Vendedores de prueba: «Juan Prueba» y «María Prueba» con la contraseña indicada.');
+    } catch (err) { log('✖ ' + (err.code || '') + ' ' + err.message); }
+    finally { b.disabled = false; }
+  };
+})();
+</script>
+</body>
+</html>
